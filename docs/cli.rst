@@ -73,9 +73,9 @@ Bibliographic records are loaded and written with `bibliography-io`_. Supported
 record inputs include BibTeX (``.bib``), RIS, CSV, ENL, NBIB, and JSON. Excel
 input requires the ``bibliography-io[excel]`` extra; Markdown reference-list
 input requires the ``bibliography-io[markdown]`` extra and a running GROBID
-service. Record output is supported in BibTeX, RIS, CSV, ENL (``.enl``),
-Markdown tables, and Excel (``.xlsx`` with the Excel extra). JSON and NBIB are
-input-only formats. BibTeX output preserves ``colrev_origin`` as a list. RIS and
+service. Record output is supported in BibTeX, RIS, CSV, ENL (``.enl``), NBIB,
+JSON, Markdown tables, and Excel (``.xlsx`` with the Excel extra). BibTeX
+output preserves ``colrev_origin`` as a list. RIS and
 ENL can omit fields their formats cannot represent; use BibTeX or CSV when
 preserving arbitrary metadata and provenance is required.
 

@@ -293,5 +293,5 @@ def test_read_records_reports_missing_file(tmp_path: Path) -> None:
 def test_write_records_rejects_non_writable_library_formats(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(CLIError, match="Writing json is unsupported"):
-        write_records(_sample_records(), tmp_path / "records.json")
+    with pytest.raises(CLIError, match="Writing txt is unsupported"):
+        write_records(_sample_records(), tmp_path / "records.txt")
