@@ -109,14 +109,23 @@ def test_merge_exports_borderline_cases_then_applies_decisions(
     merged_path = tmp_path / "merged.bib"
     review_path = tmp_path / "merged.borderline_cases.csv"
 
-    run_cli(tmp_path, "merge", "-i", str(example_records), "-o", str(merged_path))
+    result = run_cli(
+        tmp_path, "merge", "-i", str(example_records), "-o", str(merged_path), "-q"
+    )
+
+    # The review instructions are printed even with -q; no colors when piped.
+    stdout = result.stdout.decode()
+    for text in ("duplicate_label", "'duplicate'", "apply-borderline-decisions"):
+        assert text in stdout
+    assert "\033[" not in stdout
 
     merged_ids = set(read_records(merged_path)["ID"])
     _assert_origins_cover_input_ids(merged_path, input_ids)
     review_df = pd.read_csv(review_path, keep_default_na=False, dtype=str)
     assert set(review_df["duplicate_label"]) == {"maybe"}
     assert review_df.groupby("cluster_ID").size().eq(2).all()
-    assert set(review_df["ID"]) <= merged_ids
+    assert review_df["ID"].str.startswith("'").all()
+    assert {record_id[1:] for record_id in review_df["ID"]} <= merged_ids
     n_cases = review_df["cluster_ID"].nunique()
 
     def apply(label: str) -> Path:
@@ -132,7 +141,8 @@ def test_merge_exports_borderline_cases_then_applies_decisions(
         )
         return output_path
 
-    assert len(read_records(apply("not_duplicate"))) == len(merged_ids)
+    # An unchanged review file keeps all borderline cases as separate records.
+    assert len(read_records(apply("maybe"))) == len(merged_ids)
 
     duplicate_path = apply("duplicate")
     assert (

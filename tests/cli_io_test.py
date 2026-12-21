@@ -196,6 +196,24 @@ def test_missing_command_is_a_usage_error() -> None:
     assert exc_info.value.code == 2
 
 
+@pytest.mark.parametrize(
+    ("isatty", "no_color", "colored"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+)
+def test_highlight_colors_only_terminal_output(
+    monkeypatch: pytest.MonkeyPatch, isatty: bool, no_color: bool, colored: bool
+) -> None:
+    from bib_dedupe import cli
+
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: isatty)
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", "1")
+    else:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+
+    assert (cli._highlight("text") != "text") is colored
+
+
 def test_review_file_cannot_be_combined_with_disabled_review(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

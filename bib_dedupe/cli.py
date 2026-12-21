@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import shlex
 import sys
 import typing
@@ -17,10 +18,11 @@ from bib_dedupe import cluster as _cluster
 from bib_dedupe import maybe_cases
 from bib_dedupe import verbose_print
 from bib_dedupe.bib_dedupe import block
-from bib_dedupe.bib_dedupe import export_maybe
 from bib_dedupe.bib_dedupe import match
 from bib_dedupe.bib_dedupe import merge
 from bib_dedupe.bib_dedupe import prep
+from bib_dedupe.constants.colors import END
+from bib_dedupe.constants.colors import ORANGE
 from bib_dedupe.constants.fields import CLUSTER_ID
 from bib_dedupe.constants.fields import DUPLICATE
 from bib_dedupe.constants.fields import DUPLICATE_LABEL
@@ -231,6 +233,26 @@ def _default_review_path(records_path: Path) -> Path:
     return records_path.with_name(f"{records_path.stem}{REVIEW_FILE_SUFFIX}")
 
 
+def _highlight(text: str) -> str:
+    """Color *text* orange when printing to a terminal (unless NO_COLOR is set)."""
+    if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
+        return f"{ORANGE}{text}{END}"
+    return text
+
+
+def _review_instructions(review_path: Path, apply_command: str) -> str:
+    return f"""To review the borderline cases:
+  1. Open {review_path}.
+  2. Each case is two rows with the same cluster_ID, sorted by similarity_score
+     (highest first). Compare the records (doi, author, title, year, ENTRYTYPE,
+     container_title, volume, number, pages, url, abstract).
+  3. For pairs that are the same publication, change duplicate_label from
+     'maybe' to 'duplicate'. Leave all other cases unchanged; they stay
+     separate records. Do not edit ID or cluster_ID.
+  4. Save the file as CSV, then apply the decisions:
+       {apply_command}"""
+
+
 def _require_distinct_paths(**paths: Path) -> None:
     resolved = {path.resolve() for path in paths.values()}
     if len(resolved) != len(paths):
@@ -240,8 +262,12 @@ def _require_distinct_paths(**paths: Path) -> None:
 
 def _read_borderline_decisions(
     review_path: Path, record_ids: set[str]
-) -> list[list[str]]:
-    """Validate a completed review file and return the duplicate ID sets to merge."""
+) -> tuple[list[list[str]], int, int]:
+    """Validate a review file and return the duplicate ID sets to merge.
+
+    A case is merged if any of its rows is labeled 'duplicate'; all other cases
+    stay separate. Also returns the numbers of merged cases and of all cases.
+    """
     try:
         review_df = pd.read_csv(review_path, dtype=str, keep_default_na=False)
     except Exception as exc:
@@ -255,25 +281,39 @@ def _read_borderline_decisions(
         )
 
     duplicate_pairs = []
+    n_cases = 0
     for cluster_id, case in review_df.groupby(CLUSTER_ID, sort=False):
-        ids = case[ID].str.strip().tolist()
+        n_cases += 1
+        ids = maybe_cases.strip_id_prefix(case[ID]).tolist()
         if len(ids) != 2:
             raise CLIError(
                 f"Review case {cluster_id!r} must contain exactly two record rows."
             )
         unknown_ids = [record_id for record_id in ids if record_id not in record_ids]
         if unknown_ids:
+            hint = ""
+            if all(record_id.isdigit() for record_id in unknown_ids):
+                hint = (
+                    " A spreadsheet may have converted the IDs to numbers; keep "
+                    f"the leading {maybe_cases.ID_PREFIX!r} in the ID column."
+                )
             raise CLIError(
                 f"Review case {cluster_id!r} refers to record(s) "
-                f"{', '.join(unknown_ids)} that are not in the input file."
+                f"{', '.join(unknown_ids)} that are not in the input file.{hint}"
             )
         labels = set(case[DUPLICATE_LABEL].str.strip().str.casefold())
-        if len(labels) != 1 or not labels <= {DUPLICATE, NOT_DUPLICATE}:
+        invalid_labels = labels - {DUPLICATE, NOT_DUPLICATE, MAYBE, ""}
+        if invalid_labels:
             raise CLIError(
-                f"Review case {cluster_id!r} needs the same decision in both rows: "
-                f"{DUPLICATE!r} or {NOT_DUPLICATE!r}."
+                f"Review case {cluster_id!r} has an invalid duplicate_label "
+                f"{sorted(invalid_labels)[0]!r}; use {DUPLICATE!r} to merge the pair."
             )
-        if labels == {DUPLICATE}:
+        if {DUPLICATE, NOT_DUPLICATE} <= labels:
+            raise CLIError(
+                f"Review case {cluster_id!r} is labeled both {DUPLICATE!r} and "
+                f"{NOT_DUPLICATE!r}."
+            )
+        if DUPLICATE in labels:
             duplicate_pairs.append(set(ids))
 
     # Merge transitively: a~b and b~c become one record.
@@ -282,7 +322,8 @@ def _read_borderline_decisions(
         linked = [component for component in components if component & pair]
         components = [component for component in components if not component & pair]
         components.append(pair.union(*linked))
-    return [sorted(component) for component in components]
+    duplicate_id_sets = [sorted(component) for component in components]
+    return duplicate_id_sets, len(duplicate_pairs), n_cases
 
 
 # ----------------------------- commands ------------------------------------- #
@@ -328,9 +369,10 @@ def run_merge(args: argparse.Namespace) -> int:
     write_records(merged_df, output_path)
 
     if review_path is not None:
-        # Writes no file if there are no borderline cases.
-        export_maybe(records_df, matched_df=matched_df, output_path=review_path)
-        if review_path.exists():
+        n_cases = maybe_cases.export_maybe(
+            matched_df, records_df, output_path=review_path
+        )
+        if n_cases:
             command = [
                 "bib-dedupe",
                 "apply-borderline-decisions",
@@ -341,11 +383,11 @@ def run_merge(args: argparse.Namespace) -> int:
             ]
             if args.review_file:
                 command += ["--review-file", str(review_path)]
-            apply_command = shlex.join(command)
             print(
-                f"Borderline cases exported to {review_path} (kept as separate "
-                f"records). After review, run:\n  {apply_command}"
+                f"Borderline cases: {n_cases} pairs exported to {review_path}\n"
+                f"(kept as separate records in {output_path}).\n"
             )
+            print(_highlight(_review_instructions(review_path, shlex.join(command))))
         else:
             print("No borderline cases found; no review file was created.")
 
@@ -374,7 +416,9 @@ def run_apply_borderline_decisions(args: argparse.Namespace) -> int:
         raise CLIError(f"Review file not found: {review_path}")
 
     records_df = read_records(input_path)
-    duplicate_id_sets = _read_borderline_decisions(review_path, set(records_df[ID]))
+    duplicate_id_sets, n_merged, n_cases = _read_borderline_decisions(
+        review_path, set(records_df[ID])
+    )
     merged_df = merge(
         records_df,
         duplicate_id_sets=duplicate_id_sets,
@@ -383,8 +427,8 @@ def run_apply_borderline_decisions(args: argparse.Namespace) -> int:
     write_records(merged_df, output_path)
 
     print(
-        f"Applied review decisions: {len(records_df)} -> {len(merged_df)} records "
-        f"written to {output_path}."
+        f"Merged {n_merged} of {n_cases} borderline cases: {len(records_df)} -> "
+        f"{len(merged_df)} records written to {output_path}."
     )
     return 0
 

@@ -105,7 +105,15 @@ def export_maybe(
     if verbosity_level is not None:
         verbose_print.verbosity_level = verbosity_level
 
-    bib_dedupe.maybe_cases.export_maybe(matched_df, records_df, output_path=output_path)
+    n_cases = bib_dedupe.maybe_cases.export_maybe(
+        matched_df, records_df, output_path=output_path
+    )
+    if n_cases:
+        verbose_print.print(
+            f"Review {output_path}: for pairs that are the same publication, set "
+            "'duplicate_label' to 'duplicate' and leave the other cases unchanged. "
+            "Do not change the IDs."
+        )
 
 
 def import_maybe(

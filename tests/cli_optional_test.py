@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -23,8 +24,11 @@ def test_version_does_not_require_bibliography_io(
 
 
 def test_bibliographic_commands_explain_missing_optional_dependency(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setitem(sys.modules, "bibliography_io", None)
     result = main(["merge", "-i", "records.csv", "-o", "merged.csv"])
 

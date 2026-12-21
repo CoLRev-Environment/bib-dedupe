@@ -103,8 +103,8 @@ In addition to the Python APIs, BibDedupe provides a `bib-dedupe` console comman
    bib-dedupe merge -i records.bib -o merged.bib --stats
    # writes merged.bib and merged.borderline_cases.csv
 
-To apply your review, set both ``duplicate_label`` values per case to
-``duplicate`` or ``not_duplicate`` and run:
+To apply your review, change ``duplicate_label`` to ``duplicate`` for pairs that
+are the same publication, leave the other cases unchanged, and run:
 
 .. code-block:: bash
 

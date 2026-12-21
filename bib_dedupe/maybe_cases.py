@@ -10,20 +10,27 @@ import bib_dedupe.cluster
 from bib_dedupe import verbose_print
 from bib_dedupe.constants.fields import ABSTRACT
 from bib_dedupe.constants.fields import AUTHOR
+from bib_dedupe.constants.fields import BOOKTITLE
 from bib_dedupe.constants.fields import CLUSTER_ID
 from bib_dedupe.constants.fields import CONTAINER_TITLE
 from bib_dedupe.constants.fields import DOI
 from bib_dedupe.constants.fields import DUPLICATE
 from bib_dedupe.constants.fields import DUPLICATE_LABEL
+from bib_dedupe.constants.fields import ENTRYTYPE
 from bib_dedupe.constants.fields import ID
+from bib_dedupe.constants.fields import JOURNAL
 from bib_dedupe.constants.fields import MAYBE
 from bib_dedupe.constants.fields import NUMBER
 from bib_dedupe.constants.fields import PAGES
 from bib_dedupe.constants.fields import TITLE
+from bib_dedupe.constants.fields import URL
 from bib_dedupe.constants.fields import VOLUME
 from bib_dedupe.constants.fields import YEAR
 
 MAYBE_CASES_FILEPATH = "maybe_cases.csv"
+# Prefix for IDs in the exported CSV: spreadsheets keep values like '001609 as
+# text (with the apostrophe) instead of converting them to numbers (1609).
+ID_PREFIX = "'"
 SIMILARITY_SCORE = "similarity_score"
 RECORD_FIELDS = [
     AUTHOR,
@@ -36,7 +43,22 @@ RECORD_FIELDS = [
     DOI,
     ABSTRACT,
 ]
-FIELDS_TO_EXPORT = [SIMILARITY_SCORE, DUPLICATE_LABEL, CLUSTER_ID] + RECORD_FIELDS
+# Columns of the exported review file: the review columns are always written;
+# display fields only if they are non-empty for at least one exported record.
+REVIEW_COLUMNS = [DUPLICATE_LABEL, CLUSTER_ID, SIMILARITY_SCORE, ID]
+DISPLAY_FIELDS = [
+    DOI,
+    AUTHOR,
+    TITLE,
+    YEAR,
+    ENTRYTYPE,
+    CONTAINER_TITLE,
+    VOLUME,
+    NUMBER,
+    PAGES,
+    URL,
+    ABSTRACT,
+]
 
 
 def __calculate_similarity(
@@ -52,7 +74,7 @@ def export_maybe(
     records_df: pd.DataFrame,
     *,
     output_path: str | Path = MAYBE_CASES_FILEPATH,
-) -> None:
+) -> int:
     """
     This method is used to check maybe cases for deduplication.
 
@@ -63,7 +85,10 @@ def export_maybe(
     matched_df (pd.DataFrame): The dataframe containing the matched pairs.
     records_df (pd.DataFrame): The dataframe containing the records.
     output_path (str | Path): The CSV file to write. An existing file is renamed
-    with a timestamp suffix.
+    with a timestamp suffix. IDs are written with an ID_PREFIX (see strip_id_prefix).
+
+    Returns:
+    int: The number of exported cases (0 if no file was written).
     """
 
     duplicate_id_clusters = bib_dedupe.cluster.get_connected_components(
@@ -101,7 +126,7 @@ def export_maybe(
     )
 
     if maybe_cases_df.empty:
-        return
+        return 0
 
     maybe_df = pd.merge(
         maybe_cases_df,
@@ -130,12 +155,23 @@ def export_maybe(
         [SIMILARITY_SCORE, CLUSTER_ID], ascending=[False, True]
     ).reset_index(drop=True)
     maybe_df.insert(0, DUPLICATE_LABEL, MAYBE)
+    maybe_df[ID] = ID_PREFIX + maybe_df[ID].astype(str)
 
-    # Reorder the columns
-    maybe_df = maybe_df[
-        FIELDS_TO_EXPORT
-        + [col for col in maybe_df.columns if col not in FIELDS_TO_EXPORT]
+    # Show the journal or booktitle where no container title is set.
+    container_title = maybe_df.get(CONTAINER_TITLE, pd.Series("", maybe_df.index))
+    for fallback in (JOURNAL, BOOKTITLE):
+        if fallback in maybe_df.columns:
+            empty = container_title.fillna("").astype(str).str.strip().eq("")
+            container_title = container_title.mask(empty, maybe_df[fallback])
+    maybe_df[CONTAINER_TITLE] = container_title
+
+    display_fields = [
+        field
+        for field in DISPLAY_FIELDS
+        if field in maybe_df.columns
+        and maybe_df[field].fillna("").astype(str).str.strip().ne("").any()
     ]
+    maybe_df = maybe_df[REVIEW_COLUMNS + display_fields]
 
     file_path = Path(output_path)
     if file_path.exists():
@@ -148,12 +184,12 @@ def export_maybe(
 
     file_path.parent.mkdir(parents=True, exist_ok=True)
     maybe_df.to_csv(file_path, index=False)
+    return len(maybe_id_pairs)
 
-    verbose_print.print(
-        f"Review {file_path} and set both rows for each case in the "
-        "'duplicate_label' column to 'duplicate' or 'not_duplicate'. "
-        "Do not change the IDs."
-    )
+
+def strip_id_prefix(ids: pd.Series) -> pd.Series:
+    """Return exported IDs without whitespace and the ID_PREFIX (if present)."""
+    return ids.astype(str).str.strip().str.removeprefix(ID_PREFIX)
 
 
 def import_maybe(
@@ -173,12 +209,13 @@ def import_maybe(
         verbose_print.print(f"File {MAYBE_CASES_FILEPATH} does not exist")
         return matched_df
 
-    maybe_cases_df = pd.read_csv(MAYBE_CASES_FILEPATH)
+    maybe_cases_df = pd.read_csv(MAYBE_CASES_FILEPATH, dtype=str, keep_default_na=False)
+    maybe_cases_df[ID] = strip_id_prefix(maybe_cases_df[ID])
 
     duplicate_cases = (
         maybe_cases_df[maybe_cases_df[DUPLICATE_LABEL] == DUPLICATE]
         .groupby(CLUSTER_ID)
-        .apply(lambda group: set(group[ID].values.flatten().astype(str)))
+        .apply(lambda group: set(group[ID]))
         .values.tolist()
     )
 

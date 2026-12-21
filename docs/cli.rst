@@ -36,10 +36,19 @@ another path with ``--review-file``, or use ``--no-review-borderline-cases``.
 Apply borderline decisions
 --------------------------
 
-The review CSV contains two rows per case. For each pair, set **both** values in
-the ``duplicate_label`` column to either ``duplicate`` or ``not_duplicate``.
+``merge`` prints step-by-step review instructions (highlighted in the terminal).
+The review CSV contains two rows per case with the same ``cluster_ID``, sorted
+by ``similarity_score`` (highest first). For pairs that are the same
+publication, change ``duplicate_label`` from ``maybe`` to ``duplicate`` (one row
+per case is enough) and leave all other cases unchanged.
 Keep the ``ID`` and ``cluster_ID`` values unchanged. The IDs refer to the
-records in the merged output. Then apply the decisions to that output:
+records in the merged output and start with ``'`` so that spreadsheets keep
+them as text (for example, ``'001609`` instead of ``1609``).
+The file shows the review columns (``duplicate_label``, ``cluster_ID``,
+``similarity_score``, ``ID``) followed by ``doi``, ``author``, ``title``,
+``year``, ``ENTRYTYPE``, ``container_title`` (or the journal/booktitle),
+``volume``, ``number``, ``pages``, ``url``, and ``abstract``; fields that are
+empty for all cases are left out. Then apply the decisions to that output:
 
 .. code-block:: bash
 
@@ -48,11 +57,13 @@ records in the merged output. Then apply the decisions to that output:
 The review file defaults to ``<input stem>.borderline_cases.csv`` next to the
 input (``merged.borderline_cases.csv`` above); pass ``--review-file PATH`` if
 you exported it elsewhere. Pairs marked ``duplicate`` are merged (transitively,
-so a~b and b~c become one record); pairs marked ``not_duplicate`` stay separate.
+so a~b and b~c become one record); all other pairs stay separate. You may also
+label pairs ``not_duplicate`` to record that decision.
 
-The command validates the review before writing anything: every case must
-have a decision, both rows of a case must agree, and the reviewed records must
-exist in the input. Use BibTeX or CSV output for this workflow, because formats
+The command validates the review before writing anything: labels must be
+``maybe``, ``duplicate``, ``not_duplicate``, or empty, a case cannot be labeled
+both ``duplicate`` and ``not_duplicate``, and the reviewed records must exist
+in the input. Use BibTeX or CSV output for this workflow, because formats
 such as RIS or ENL may not preserve record IDs.
 
 Input and output formats
