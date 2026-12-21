@@ -10,6 +10,7 @@ import pytest
 
 from bib_dedupe.cli import build_parser
 from bib_dedupe.cli import CLIError
+from bib_dedupe.cli import main
 from bib_dedupe.cli import parse_colrev_origin
 from bib_dedupe.cli import read_records
 from bib_dedupe.cli import write_records
@@ -78,6 +79,40 @@ def test_csv_bibtex_round_trip_preserves_ids_metadata_and_origins(
     ]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("id_0001", ["id_0001"]),
+        ("id_0001;id_0002", ["id_0001", "id_0002"]),
+        ("id_0001; id_0002;", ["id_0001", "id_0002"]),
+        (
+            "source-a.bib/001; source-b.bib/002",
+            ["source-a.bib/001", "source-b.bib/002"],
+        ),
+        (["a.bib/1", "a.bib/1", " b.bib/2 "], ["a.bib/1", "b.bib/2"]),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_parse_colrev_origin_keeps_plain_ids_and_colrev_origins(
+    value: object, expected: list[str]
+) -> None:
+    assert parse_colrev_origin(value) == expected
+
+
+def test_read_records_normalizes_origins_for_bibtex_and_csv(tmp_path: Path) -> None:
+    csv_path = tmp_path / "records.csv"
+    bibtex_path = tmp_path / "records.bib"
+    _sample_records().to_csv(csv_path, index=False)
+    write_records(read_records(csv_path), bibtex_path)
+
+    for path in (csv_path, bibtex_path):
+        assert (
+            read_records(path).loc["record-1", "colrev_origin"]
+            == "source-a.bib/001;source-b.bib/002"
+        )
+
+
 def test_read_records_rejects_duplicate_ids(tmp_path: Path) -> None:
     input_path = tmp_path / "duplicate_ids.csv"
     input_path.write_text(
@@ -95,7 +130,6 @@ def test_read_records_keeps_library_generated_ids(tmp_path: Path) -> None:
     records_df = read_records(input_path)
 
     assert records_df["ID"].tolist() == ["000001"]
-    assert read_records(input_path, generate_ids=True)["ID"].tolist() == ["000001"]
 
 
 def test_read_records_can_select_an_alternate_id_field(tmp_path: Path) -> None:
@@ -133,7 +167,7 @@ def test_read_records_rejects_blank_alternate_ids(tmp_path: Path) -> None:
         read_records(input_path, id_field="external_key")
 
 
-def test_generate_ids_can_handle_missing_normalized_id(
+def test_missing_normalized_id_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from bib_dedupe import cli
@@ -144,43 +178,93 @@ def test_generate_ids_can_handle_missing_normalized_id(
         lambda: SimpleNamespace(load=lambda _: {"temporary": {"title": "Example"}}),
     )
 
-    records_df = read_records(tmp_path / "records.csv", generate_ids=True)
-
-    assert records_df["ID"].tolist() == ["000001"]
-    assert records_df.index.tolist() == ["000001"]
-
-
-def test_missing_normalized_id_fails_without_generation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from bib_dedupe import cli
-
-    monkeypatch.setattr(
-        cli,
-        "_bibliography_io",
-        lambda: SimpleNamespace(load=lambda _: {"temporary": {"title": "Example"}}),
-    )
-
-    with pytest.raises(CLIError, match="No usable ID field"):
+    with pytest.raises(CLIError, match="ID field 'ID' was not found"):
         read_records(tmp_path / "records.csv")
 
 
-def test_record_id_cli_options_are_mutually_exclusive() -> None:
+def test_quiet_and_verbose_are_mutually_exclusive() -> None:
     parser = build_parser()
 
     with pytest.raises(SystemExit):
-        parser.parse_args(
-            [
-                "merge",
-                "-i",
-                "records.csv",
-                "-o",
-                "merged.csv",
-                "--id-field",
-                "external_key",
-                "--generate-ids",
-            ]
-        )
+        parser.parse_args(["merge", "-i", "in.csv", "-o", "out.csv", "-q", "-v"])
+
+
+def test_missing_command_is_a_usage_error() -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        main([])
+
+    assert exc_info.value.code == 2
+
+
+def test_review_file_cannot_be_combined_with_disabled_review(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = main(
+        [
+            "merge",
+            "-i",
+            "records.csv",
+            "-o",
+            "merged.csv",
+            "--no-review-borderline-cases",
+            "--review-file",
+            "review.csv",
+        ]
+    )
+
+    assert result == 2
+    assert "--no-review-borderline-cases" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("review_file", "existing_name"),
+    [
+        (None, "merged.borderline_cases.csv"),
+        ("custom_review.csv", "custom_review.csv"),
+    ],
+)
+def test_merge_rejects_existing_review_file_before_writing_output(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    review_file: str | None,
+    existing_name: str,
+) -> None:
+    input_path = tmp_path / "records.csv"
+    output_path = tmp_path / "merged.csv"
+    _sample_records().to_csv(input_path, index=False)
+    existing_review = tmp_path / existing_name
+    existing_review.write_text("submitted decisions", encoding="utf-8")
+    args = ["merge", "-i", str(input_path), "-o", str(output_path)]
+    if review_file:
+        args += ["--review-file", str(tmp_path / review_file)]
+
+    result = main(args)
+
+    assert result == 2
+    assert "Review file already exists" in capsys.readouterr().err
+    assert not output_path.exists()
+    assert existing_review.read_text(encoding="utf-8") == "submitted decisions"
+
+
+def test_merge_requires_distinct_review_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_path = tmp_path / "merged.csv"
+
+    result = main(
+        [
+            "merge",
+            "-i",
+            str(tmp_path / "records.csv"),
+            "-o",
+            str(output_path),
+            "--review-file",
+            str(output_path),
+        ]
+    )
+
+    assert result == 2
+    assert "must use different paths" in capsys.readouterr().err
 
 
 def test_read_records_reports_missing_file(tmp_path: Path) -> None:

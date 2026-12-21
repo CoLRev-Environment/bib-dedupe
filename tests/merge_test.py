@@ -39,3 +39,16 @@ def test_merge() -> None:
     assert merged_df[YEAR].iloc[0] == "2001"
     assert merged_df[JOURNAL].iloc[0] == "journal1"
     assert merged_df[PAGES].iloc[0] == "11--20"
+
+
+def test_merge_respects_explicitly_empty_duplicate_sets() -> None:
+    records_df = pd.DataFrame(
+        {
+            ID: ["001", "002"],
+            TITLE: ["First record", "Second record"],
+        }
+    )
+
+    merged_df = merge(records_df, duplicate_id_sets=[])
+
+    assert len(merged_df) == 2

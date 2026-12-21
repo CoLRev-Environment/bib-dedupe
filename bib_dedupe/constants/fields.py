@@ -53,3 +53,4 @@ CLUSTER_ID = "cluster_ID"
 
 DUPLICATE = "duplicate"
 MAYBE = "maybe"
+NOT_DUPLICATE = "not_duplicate"

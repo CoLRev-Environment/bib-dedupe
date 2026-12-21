@@ -21,6 +21,8 @@ from bib_dedupe.constants.fields import PAGES
 from bib_dedupe.constants.fields import TITLE
 from bib_dedupe.constants.fields import VOLUME
 from bib_dedupe.constants.fields import YEAR
+from bib_dedupe.util import determine_cpu_count
+from bib_dedupe.util import init_worker_verbosity
 
 TITLE_STOPWORDS = ["the", "a", "an", "in", "on", "at", "and", "or", "of"]
 
@@ -517,6 +519,7 @@ def calculate_similarities(pairs_df: pd.DataFrame, cpu: int) -> pd.DataFrame:
         "Sim started at " + datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     )
     start_time = time.time()
+    cpu = determine_cpu_count(cpu, len(pairs_df))
     if cpu == 1:
         pairs_df = process_df_split(pairs_df)
     else:
@@ -529,7 +532,11 @@ def calculate_similarities(pairs_df: pd.DataFrame, cpu: int) -> pd.DataFrame:
         idx_chunks = np.array_split(np.arange(n), workers)
         chunks = [pairs_df.iloc[idx] for idx in idx_chunks if len(idx) > 0]
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=len(chunks)) as ex:
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=len(chunks),
+            initializer=init_worker_verbosity,
+            initargs=(verbose_print.verbosity_level,),
+        ) as ex:
             results_iter = ex.map(process_df_split, chunks)
 
         parts = [r for r in results_iter if isinstance(r, pd.DataFrame) and not r.empty]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import typing
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -89,6 +90,7 @@ def export_maybe(
     *,
     matched_df: pd.DataFrame,
     verbosity_level: typing.Optional[int] = None,
+    output_path: str | Path = bib_dedupe.maybe_cases.MAYBE_CASES_FILEPATH,
 ) -> None:
     """
     Exports 'maybe' cases for manual review during deduplication.
@@ -97,11 +99,13 @@ def export_maybe(
         matched_df (pd.DataFrame): The dataframe containing the matched pairs.
         records_df (pd.DataFrame): The dataframe containing the records.
         verbosity_level (int, optional): Level of verbosity for logging. Defaults to None.
+        output_path (str | Path, optional): The CSV file to write. Defaults to
+            maybe_cases.csv.
     """
     if verbosity_level is not None:
         verbose_print.verbosity_level = verbosity_level
 
-    bib_dedupe.maybe_cases.export_maybe(matched_df, records_df)
+    bib_dedupe.maybe_cases.export_maybe(matched_df, records_df, output_path=output_path)
 
 
 def import_maybe(
@@ -169,7 +173,7 @@ def merge(
     if matched_df is not None:
         duplicate_id_sets = bib_dedupe.cluster.get_connected_components(matched_df)
 
-    if not duplicate_id_sets:
+    if duplicate_id_sets is None:
         prep_df = prep(records_df)
         blocked_df = block(records_df=prep_df)
         matched_df = match(blocked_df)

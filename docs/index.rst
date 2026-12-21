@@ -44,6 +44,12 @@ BibDedupe is available on `PyPI <https://pypi.org/project/bib-dedupe/>`_, and ca
 
    pip install bib-dedupe
 
+For the command-line interface and bibliographic file I/O, install the ``cli`` extra:
+
+.. code-block:: bash
+
+   pip install 'bib-dedupe[cli]'
+
 Getting Started
 ---------------
 
@@ -90,28 +96,23 @@ For advanced use cases, it is also possible to complete and customize each step 
 Command-line interface
 ----------------------
 
-In addition to the Python APIs, BibDedupe provides a `bib-dedupe` console command that orchestrates the full deduplication workflow or individual pipeline stages. Typical usage looks like this:
+In addition to the Python APIs, BibDedupe provides a `bib-dedupe` console command for the full deduplication workflow. ``merge`` writes the merged records and, by default, exports borderline cases (kept as separate records) to a review CSV next to the output:
 
 .. code-block:: bash
 
-   # install once
-   pip install bib-dedupe
+   bib-dedupe merge -i records.bib -o merged.bib --stats
+   # writes merged.bib and merged.borderline_cases.csv
 
-   # end-to-end merge
-   bib-dedupe merge -i records.csv -o merged.csv --stats
+To apply your review, set both ``duplicate_label`` values per case to
+``duplicate`` or ``not_duplicate`` and run:
 
-   # stepwise execution
-   bib-dedupe prep -i records.csv -o records.prep.csv
-   bib-dedupe block -i records.prep.csv -o pairs.csv
-   bib-dedupe match -i pairs.csv -o matches.csv
+.. code-block:: bash
 
-   # review and apply maybe cases
-   bib-dedupe match -i pairs.csv -o matches.csv --export-maybe --records records.csv
-   # edit the generated maybe_cases.csv, then
-   bib-dedupe import-maybe -i matches.csv -o matches.reviewed.csv
-   bib-dedupe merge -i records.csv -o merged.csv --import-maybe
+   bib-dedupe apply-borderline-decisions -i merged.bib -o merged.reviewed.bib
 
-Refer to :doc:`cli` for a detailed explanation of the available subcommands and options.
+Use ``--no-review-borderline-cases`` on ``merge`` to skip the review export.
+
+Refer to :doc:`cli` for details on the review workflow, supported formats, and options.
 
 .. toctree::
    :hidden:

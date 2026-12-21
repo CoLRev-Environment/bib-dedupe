@@ -1,7 +1,6 @@
 #! /usr/bin/env python
 """Module for preparing bibliographic data for deduplication."""
 import concurrent.futures
-import os
 import time
 from datetime import datetime
 
@@ -41,6 +40,8 @@ from bib_dedupe.prep_schema import fix_schema_misalignments
 from bib_dedupe.prep_title import prep_title
 from bib_dedupe.prep_volume import prep_volume
 from bib_dedupe.prep_year import prep_year
+from bib_dedupe.util import determine_cpu_count
+from bib_dedupe.util import init_worker_verbosity
 
 
 pd.set_option("future.no_silent_downcasting", True)
@@ -179,29 +180,6 @@ def __general_prep(records_df: pd.DataFrame) -> pd.DataFrame:
     return records_df
 
 
-def determine_cpu_count(requested_cpu: int, record_count: int) -> int:
-    """
-    Determines the number of CPUs to use based on the requested CPU count and the number of records.
-
-    Args:
-        requested_cpu: The requested CPU count.
-        record_count: The number of records.
-
-    Returns:
-        The number of CPUs to use.
-    """
-    if requested_cpu == -1:
-        cpu_count = os.cpu_count() or 1
-    else:
-        cpu_count = requested_cpu
-
-    # For small datasets, use a single CPU
-    if record_count < 100:
-        cpu_count = 1
-
-    return cpu_count
-
-
 def prep(records_df: pd.DataFrame, *, cpu: int = -1) -> pd.DataFrame:
     """
     Prepare records for deduplication.
@@ -233,7 +211,11 @@ def prep(records_df: pd.DataFrame, *, cpu: int = -1) -> pd.DataFrame:
         bounds = np.linspace(0, n, num=cpu + 1, dtype=int)
         df_split = [records_df.iloc[s:e] for s, e in zip(bounds[:-1], bounds[1:])]
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=cpu) as executor:
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=cpu,
+            initializer=init_worker_verbosity,
+            initargs=(verbose_print.verbosity_level,),
+        ) as executor:
             results = executor.map(prepare_df_split, df_split)
         records_df = pd.concat(list(results))
 

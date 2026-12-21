@@ -19,6 +19,8 @@ from bib_dedupe.constants.fields import TITLE
 from bib_dedupe.constants.fields import TITLE_SHORT
 from bib_dedupe.constants.fields import VOLUME
 from bib_dedupe.constants.fields import YEAR
+from bib_dedupe.util import determine_cpu_count
+from bib_dedupe.util import init_worker_verbosity
 
 block_fields_list = [
     {AUTHOR_FIRST, YEAR},
@@ -252,6 +254,7 @@ def block(records_df: pd.DataFrame, cpu: int = -1) -> pd.DataFrame:
     pairs_df = pairs_df.astype(
         {"ID_1": str, "ID_2": str, "require_title_overlap": bool}
     )
+    cpu = determine_cpu_count(cpu, records_df.shape[0])
     if cpu == 1:
         for field in block_fields_list:
             pairs_df = pd.concat(
@@ -260,7 +263,11 @@ def block(records_df: pd.DataFrame, cpu: int = -1) -> pd.DataFrame:
             )
 
     else:
-        pool = multiprocessing.Pool()
+        pool = multiprocessing.Pool(
+            processes=cpu,
+            initializer=init_worker_verbosity,
+            initargs=(verbose_print.verbosity_level,),
+        )
         results = pool.starmap(
             calculate_pairs, [(records_df, field) for field in block_fields_list]
         )

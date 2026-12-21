@@ -25,10 +25,7 @@ from bib_dedupe.constants.fields import YEAR
 
 MAYBE_CASES_FILEPATH = "maybe_cases.csv"
 SIMILARITY_SCORE = "similarity_score"
-FIELDS_TO_EXPORT = [
-    SIMILARITY_SCORE,
-    DUPLICATE_LABEL,
-    CLUSTER_ID,
+RECORD_FIELDS = [
     AUTHOR,
     TITLE,
     CONTAINER_TITLE,
@@ -39,6 +36,7 @@ FIELDS_TO_EXPORT = [
     DOI,
     ABSTRACT,
 ]
+FIELDS_TO_EXPORT = [SIMILARITY_SCORE, DUPLICATE_LABEL, CLUSTER_ID] + RECORD_FIELDS
 
 
 def __calculate_similarity(
@@ -52,13 +50,20 @@ def __calculate_similarity(
 def export_maybe(
     matched_df: pd.DataFrame,
     records_df: pd.DataFrame,
+    *,
+    output_path: str | Path = MAYBE_CASES_FILEPATH,
 ) -> None:
     """
     This method is used to check maybe cases for deduplication.
 
+    Each case is exported with the IDs of the records that merge() retains
+    (the first ID of each duplicate cluster), so decisions refer to merged records.
+
     Parameters:
     matched_df (pd.DataFrame): The dataframe containing the matched pairs.
     records_df (pd.DataFrame): The dataframe containing the records.
+    output_path (str | Path): The CSV file to write. An existing file is renamed
+    with a timestamp suffix.
     """
 
     duplicate_id_clusters = bib_dedupe.cluster.get_connected_components(
@@ -71,27 +76,29 @@ def export_maybe(
         i: duplicate_id_cluster[0]
         for duplicate_id_cluster in duplicate_id_clusters
         for i in duplicate_id_cluster
-        if i != duplicate_id_cluster[0]
     }
-    maybe_df = matched_df.loc[matched_df[DUPLICATE_LABEL] == MAYBE].copy()
-    maybe_df.loc[:, f"{ID}_1"] = (
-        maybe_df[f"{ID}_1"].map(duplicate_id_dict).fillna(maybe_df[f"{ID}_1"])
+    maybe_df = matched_df.loc[matched_df[DUPLICATE_LABEL] == MAYBE]
+    unique_pairs = dict.fromkeys(
+        tuple(
+            sorted(
+                (duplicate_id_dict.get(id_1, id_1), duplicate_id_dict.get(id_2, id_2)),
+                key=str,
+            )
+        )
+        for id_1, id_2 in maybe_df[[f"{ID}_1", f"{ID}_2"]].itertuples(index=False)
     )
-    maybe_df.loc[:, f"{ID}_2"] = (
-        maybe_df[f"{ID}_2"].map(duplicate_id_dict).fillna(maybe_df[f"{ID}_2"])
+    maybe_id_pairs = [pair for pair in unique_pairs if pair[0] != pair[1]]
+
+    maybe_cases_df = pd.DataFrame(
+        {
+            ID: [record_id for pair in maybe_id_pairs for record_id in pair],
+            CLUSTER_ID: [
+                pair_number
+                for pair_number, pair in enumerate(maybe_id_pairs)
+                for _ in pair
+            ],
+        }
     )
-
-    maybe_df = maybe_df.drop_duplicates(subset=[f"{ID}_1", f"{ID}_2"])
-
-    maybe_id_pairs = maybe_df[[f"{ID}_1", f"{ID}_2"]].values.tolist()
-    maybe_id_pairs = [pair for pair in maybe_id_pairs if pair[0] != pair[1]]
-
-    maybe_cases_df = pd.DataFrame()
-    maybe_cases_df.loc[:, ID] = [id for sublist in maybe_id_pairs for id in sublist]
-
-    maybe_cases_df.loc[:, CLUSTER_ID] = [
-        i for i, sublist in enumerate(maybe_id_pairs) for _ in sublist
-    ]
 
     if maybe_cases_df.empty:
         return
@@ -130,23 +137,22 @@ def export_maybe(
         + [col for col in maybe_df.columns if col not in FIELDS_TO_EXPORT]
     ]
 
-    file_path = Path(MAYBE_CASES_FILEPATH)
+    file_path = Path(output_path)
     if file_path.exists():
         file_path.rename(
-            file_path.stem
-            + "_"
-            + datetime.now().strftime("%Y%m%d%H%M%S")
-            + file_path.suffix
+            file_path.with_name(
+                f"{file_path.stem}_{datetime.now().strftime('%Y%m%d%H%M%S')}"
+                f"{file_path.suffix}"
+            )
         )
 
-    maybe_df.to_csv(MAYBE_CASES_FILEPATH, index=False)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    maybe_df.to_csv(file_path, index=False)
 
     verbose_print.print(
-        """Please follow the steps below to replace the 'duplicate_label' column
-        with 'duplicate' if it is a duplicate:
-        1. Open the 'maybe_cases.csv' file.
-        2. Replace the 'duplicate_label' column values with 'duplicate' where necessary.
-        3. Save the changes to 'maybe_cases.csv'."""
+        f"Review {file_path} and set both rows for each case in the "
+        "'duplicate_label' column to 'duplicate' or 'not_duplicate'. "
+        "Do not change the IDs."
     )
 
 

@@ -13,6 +13,8 @@ import pandas as pd
 import pytest
 
 from bib_dedupe.bib_dedupe import load_example_data
+from bib_dedupe.cli import parse_colrev_origin
+from bib_dedupe.cli import read_records
 
 
 @contextmanager
@@ -67,69 +69,73 @@ def example_records(tmp_path: Path) -> Path:
     return records_path
 
 
-def test_merge_end_to_end(tmp_path: Path, example_records: Path) -> None:
+def _assert_origins_cover_input_ids(path: Path, expected: set[str]) -> None:
+    """Every record keeps an origin and each input ID is in exactly one record."""
+    origins = [
+        parse_colrev_origin(value) for value in read_records(path)["colrev_origin"]
+    ]
+    all_origins = [origin for record in origins for origin in record]
+    assert all(origins), f"{path} contains records without colrev_origin"
+    assert len(all_origins) == len(set(all_origins)), "origin in several records"
+    assert set(all_origins) == expected
+
+
+def test_quiet_merge_without_review(tmp_path: Path, example_records: Path) -> None:
     merged_path = tmp_path / "merged.csv"
-    run_cli(tmp_path, "merge", "-i", str(example_records), "-o", str(merged_path))
 
-    assert merged_path.exists()
-    merged_df = pd.read_csv(merged_path)
-    input_df = pd.read_csv(example_records)
-    assert 0 < len(merged_df) <= len(input_df)
-
-
-def test_stepwise_pipeline(tmp_path: Path, example_records: Path) -> None:
-    prep_path = tmp_path / "prep.csv"
-    block_path = tmp_path / "pairs.csv"
-    match_path = tmp_path / "matches.csv"
-    match_maybe_path = tmp_path / "matches_with_maybe.csv"
-    imported_path = tmp_path / "matches_imported.csv"
-    merged_path = tmp_path / "merged_after_import.csv"
-
-    run_cli(tmp_path, "prep", "-i", str(example_records), "-o", str(prep_path))
-    run_cli(tmp_path, "block", "-i", str(prep_path), "-o", str(block_path))
-    run_cli(tmp_path, "match", "-i", str(block_path), "-o", str(match_path))
-
-    prep_df = pd.read_csv(prep_path)
-    assert {"ID", "title"}.issubset(set(prep_df.columns))
-
-    pairs_df = pd.read_csv(block_path)
-    assert {"ID_1", "ID_2"}.issubset(set(pairs_df.columns))
-
-    matches_df = pd.read_csv(match_path)
-    assert "duplicate_label" in {col.lower() for col in matches_df.columns}
-
-    run_cli(
-        tmp_path,
-        "match",
-        "-i",
-        str(block_path),
-        "-o",
-        str(match_maybe_path),
-        "--export-maybe",
-        "--records",
-        str(example_records),
-    )
-
-    maybe_file = tmp_path / "maybe_cases.csv"
-    assert maybe_file.exists()
-
-    run_cli(
-        tmp_path,
-        "import-maybe",
-        "-i",
-        str(match_maybe_path),
-        "-o",
-        str(imported_path),
-    )
-    assert imported_path.exists()
-
-    run_cli(
+    result = run_cli(
         tmp_path,
         "merge",
         "-i",
         str(example_records),
         "-o",
         str(merged_path),
-        "--import-maybe",
+        "--no-review-borderline-cases",
+        "-q",
+        "--cpu",
+        "2",
     )
-    assert merged_path.exists()
+
+    # -q also silences library output from worker processes.
+    assert result.stdout.decode() == ""
+    assert 0 < len(pd.read_csv(merged_path)) <= len(pd.read_csv(example_records))
+    assert not (tmp_path / "merged.borderline_cases.csv").exists()
+
+
+def test_merge_exports_borderline_cases_then_applies_decisions(
+    tmp_path: Path, example_records: Path
+) -> None:
+    input_ids = set(pd.read_csv(example_records, dtype=str)["ID"])
+    merged_path = tmp_path / "merged.bib"
+    review_path = tmp_path / "merged.borderline_cases.csv"
+
+    run_cli(tmp_path, "merge", "-i", str(example_records), "-o", str(merged_path))
+
+    merged_ids = set(read_records(merged_path)["ID"])
+    _assert_origins_cover_input_ids(merged_path, input_ids)
+    review_df = pd.read_csv(review_path, keep_default_na=False, dtype=str)
+    assert set(review_df["duplicate_label"]) == {"maybe"}
+    assert review_df.groupby("cluster_ID").size().eq(2).all()
+    assert set(review_df["ID"]) <= merged_ids
+    n_cases = review_df["cluster_ID"].nunique()
+
+    def apply(label: str) -> Path:
+        output_path = tmp_path / f"merged.{label}.csv"
+        review_df.assign(duplicate_label=label).to_csv(review_path, index=False)
+        run_cli(
+            tmp_path,
+            "apply-borderline-decisions",
+            "-i",
+            str(merged_path),
+            "-o",
+            str(output_path),
+        )
+        return output_path
+
+    assert len(read_records(apply("not_duplicate"))) == len(merged_ids)
+
+    duplicate_path = apply("duplicate")
+    assert (
+        len(merged_ids) - n_cases <= len(read_records(duplicate_path)) < len(merged_ids)
+    )
+    _assert_origins_cover_input_ids(duplicate_path, input_ids)

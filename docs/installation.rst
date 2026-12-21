@@ -6,44 +6,23 @@ This guide provides instructions for installing the `bib-dedupe` library on diff
 Installing Python
 ----------------------------
 
-**Windows:**
+**Windows:** Open Command Prompt and check the installed version with
+``python --version``. Install Python 3.10 or newer from
+https://python.org/downloads if needed. During installation, enable the option
+to add Python to your ``PATH``.
 
-1. Check if Python v3.8+ is installed:
-   - Open the search field of Windows and enter ``CMD``. Click on Command Prompt.
-   - Write ``python --version`` in the Command Prompt and press ENTER.
-   - If this returns a number higher than 3.8, Python is installed, and you can proceed with installing `bib-dedupe`. If not, see the installation steps below.
+**MacOS:** Open Terminal and check the installed version with
+``python --version``. Install Python 3.10 or newer if needed, for example by
+using the official Python installer or Miniconda.
 
-2. Install Python:
-   - Go to https://python.org/downloads to download Python for Windows.
-   - Install Python for Windows. **IMPORTANT:** Check the box "Add Python to your PATH environment variable" during the installation.
+**Linux:** Check the installed version with ``python3 --version``. Use your
+distribution's package manager to install Python 3.10 or newer if needed. For
+example, on Ubuntu or Debian:
 
-**MacOS:**
+.. code-block:: bash
 
-1. Check if Python v3.8+ is installed:
-   - Open your Launchpad (in your Dock) and search for "Terminal". Click on Terminal.
-   - Write ``python --version`` in the Terminal and press ENTER.
-   - If this returns a number higher than 3.8, Python is installed, and you can proceed with installing `bib-dedupe`. If not, see the installation steps below.
-
-2. Install Python:
-   - Go to https://docs.conda.io/en/latest/miniconda.html#macosx-installers to download the latest version.
-   - Install Miniconda for MacOS.
-
-**Linux:**
-
-1. Check if Python v3.8+ is installed:
-   - Open a terminal window.
-   - Write ``python3 --version`` or ``python --version`` in the terminal and press ENTER.
-   - If this returns a number higher than 3.8, Python is installed, and you can proceed with installing `bib-dedupe`. If not, proceed to the next step.
-
-2. Install Python:
-   - Use your distribution's package manager to install Python 3.8 or newer. For example, on Ubuntu or Debian-based systems, you can use:
-
-   .. code-block:: bash
-
-      sudo apt update
-      sudo apt install python3 python3-pip
-
-   - This will install Python and `pip`, the Python package manager, which is required for the next steps.
+   sudo apt update
+   sudo apt install python3 python3-pip
 
 Installing pip
 --------------
@@ -57,14 +36,20 @@ Installing pip
 Installing bib-dedupe
 ---------------------
 
-With Python v3.8+ and `pip` installed, you can now install `bib-dedupe`:
+With Python 3.10+ and `pip` installed, install the package for your use case:
 
 1. Open the Command Prompt (Windows) or Terminal (MacOS/Linux).
-2. Install `bib-dedupe` using pip:
+2. For the Python API, install `bib-dedupe` using pip:
 
 .. code-block:: bash
 
    pip install bib-dedupe
+
+For command-line use, including BibTeX/CSV file I/O, install the ``cli`` extra:
+
+.. code-block:: bash
+
+   pip install 'bib-dedupe[cli]'
 
 Starting bib-dedupe
 -------------------
