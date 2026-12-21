@@ -1,6 +1,6 @@
 [project]
 name = "bib-dedupe"
-version = "0.11.0"
+version = "0.12.0"
 description = "Identify and merge duplicates in bibliographic records"
 authors = [{ name = "Gerit Wagner", email = "gerit.wagner@uni-bamberg.de" }]
 license = { file = "LICENSE" }
@@ -46,7 +46,6 @@ dependencies = [
 
 [project.optional-dependencies]
 cli = ["bibliography-io>=0.6.0"]
-with-data = ["asreview>=1.5", "asreview-datatools"]
 dev = [
     "pylint==3.0.1",
     "pytest>=7.2.1",

@@ -17,6 +17,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0).
 ### Fixed
 -->
 
+## 0.12.0 - 2026-12-21
+
+### Added
+
+- Command-line interface, installed with `pip install "bib-dedupe[cli]"` (reads and writes files through `bibliography-io>=0.6.0`):
+  - `bib-dedupe merge` runs the full deduplication workflow on a bibliographic file and exports borderline cases to `<output stem>.borderline_cases.csv` for manual review.
+  - `bib-dedupe apply-borderline-decisions` applies the reviewed decisions (`duplicate` or `not_duplicate`) to the merged output.
+  - `bib-dedupe version` prints the installed version.
+- Prep: repair misaligned volume, number, and pages fields in database exports (e.g., issue or year stored in the volume field, month labels, "(no pagination)"), and drop titles that only repeat the journal name.
+- Prep: handle LaTeX and Unicode in titles.
+- Prep: parse author lists in the "F. Lastname; F. Lastname" format.
+- Match: new condition for early-view vs. final versions of articles; two conference papers (`inproceedings`) with different years are not matched.
+- `export_maybe()` accepts an `output_path`, and `merge()` accepts an `origin_column`.
+
+### Changed
+
+- `export_maybe()` writes only the review columns and key bibliographic fields, and prefixes IDs with `'` so that spreadsheets keep them as text (`import_maybe()` strips the prefix).
+- `merge()` with an empty `duplicate_id_sets` list no longer runs the deduplication workflow; only `None` (the default) does.
+- Match: similarity conditions require the compared fields to be non-empty in both records; the journal/conference safeguard and abstract similarity were updated.
+
+### Removed
+
+- The `with-data` extra (`asreview`, `asreview-datatools`).
+- The previous `bib-dedupe debug` command.
+
+### Fixed
+
+- Title similarity: operator precedence in the prefix condition ([#57](https://github.com/CoLRev-Environment/bib-dedupe/issues/57)).
+- `block()` uses the requested number of CPUs and keeps the verbosity level in worker processes.
+
 ## 0.11.0 - 2025-11-21
 
 - Extract evaluation to separate repository (to be published soon)
